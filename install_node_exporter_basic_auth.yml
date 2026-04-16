@@ -1,0 +1,58 @@
+---
+- name: Install Prometheus Node Exporter with Basic Auth
+  hosts: workers
+  gather_facts: no
+  vars:
+    node_exporter_version: "1.6.1"
+    basic_auth_plain_password: "ExporterPorD3"
+  tasks:
+
+    - name: Download Node Exporter
+      raw: |
+        curl -LO https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz
+
+    - name: Extract Node Exporter
+      raw: |
+        tar xvf node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz
+
+    - name: Move Node Exporter binary
+      raw: |
+        sudo cp node_exporter-{{ node_exporter_version }}.linux-amd64/node_exporter /usr/local/bin/
+
+    - name: Create node_exporter Linux user
+      raw: |
+        sudo id -u node_exporter >/dev/null 2>&1 || sudo useradd -rs /bin/false node_exporter
+
+    - name: Install apache2-utils for htpasswd (if not present)
+      raw: |
+        sudo apt-get update && sudo apt-get install -y apache2-utils || true
+
+    - name: Generate hashed password for Basic Auth
+      raw: |
+        HASHED_PASS=$(htpasswd -nbBC 10 dummy {{ basic_auth_plain_password }} | cut -d: -f2)
+        echo $HASHED_PASS | sudo tee /tmp/node_exporter_hash.txt
+
+    - name: Create Node Exporter web config with proper YAML
+      raw: |
+        HASH=$(cat /tmp/node_exporter_hash.txt)
+        echo "basic_auth_users:" | sudo tee /etc/node_exporter_web.yml
+        echo " prometheus : '$HASH'" | sudo tee -a /etc/node_exporter_web.yml
+
+    - name: Create systemd service file
+      raw: |
+        echo "[Unit]
+        Description=Prometheus Node Exporter
+        After=network.target
+
+        [Service]
+        User=node_exporter
+        ExecStart=/usr/local/bin/node_exporter --web.config.file=/etc/node_exporter_web.yml
+
+        [Install]
+        WantedBy=multi-user.target" | sudo tee /etc/systemd/system/node_exporter.service
+
+    - name: Reload systemd, enable and start Node Exporter
+      raw: |
+        sudo systemctl daemon-reload
+        sudo systemctl enable node_exporter
+        sudo systemctl restart node_exporter

@@ -1,0 +1,22 @@
+---
+- name: Generate Nagios host and service configs from inventory
+  hosts: localhost
+  gather_facts: no
+  vars:
+    nagios_config_path: /usr/local/nagios/etc/objects/prod5_pv-nodes/
+
+  tasks:
+
+    - name: Ensure Nagios config directory exists
+      file:
+        path: "{{ nagios_config_path }}"
+        state: directory
+        mode: '0755'
+
+    - name: Generate Nagios config files for each host from inventory
+      template:
+        src: nagios_host_template.cfg.j2
+        dest: "{{ nagios_config_path }}/prod5_pv-worker{{ (item | regex_search('prod5-pv-worker(2[0-9]|3[0-9]|4[0-2])', '\\1'))[0] }}.cfg"
+      loop: "{{ groups['workers'] }}"
+      loop_control:
+        loop_var: item
